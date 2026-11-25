@@ -788,6 +788,26 @@ impl Pair {
         matches!(self.contents, PairContents::Binary { .. })
     }
 
+    /// Whether both text sides have a compiled tree-sitter grammar before parsing (with an empty
+    /// side adopting the other side's grammar, matching `substitute_missing_language`).
+    pub(crate) fn may_have_ast(&self) -> bool {
+        match &self.contents {
+            PairContents::Text { before, after } => {
+                let has_grammar = |path: &Path, text: &str| {
+                    language_for_path_and_content(path, text)
+                        .and_then(|language| crate::code::language::to_treesitter(&language))
+                        .is_some()
+                };
+                let before_has = has_grammar(&self.before, before);
+                let after_has = has_grammar(&self.after, after);
+                (before_has && after_has)
+                    || (before_has && after.is_empty())
+                    || (after_has && before.is_empty())
+            }
+            PairContents::Binary { .. } => false,
+        }
+    }
+
     /// The diff of a text pair, as `compute_diff_with_options` computes it from the paths.
     pub fn diff(
         self,
@@ -808,6 +828,24 @@ impl Pair {
         bool,
         Option<alignment::NodeLines>,
     )> {
+        self.diff_and_node_lines_with_fallback(render_options, node_lines, true)
+            .map(|result| result.expect("allow_plain_text_fallback=true always produces a diff"))
+    }
+
+    /// [`Pair::diff_and_node_lines`], returning `Ok(None)` instead of falling back to plain text
+    /// when `allow_plain_text_fallback` is `false` and either side lacks an AST.
+    pub(crate) fn diff_and_node_lines_with_fallback(
+        self,
+        render_options: RenderOptions,
+        node_lines: bool,
+        allow_plain_text_fallback: bool,
+    ) -> Result<
+        Option<(
+            crate::tui::actions::DiffSessionData,
+            bool,
+            Option<alignment::NodeLines>,
+        )>,
+    > {
         match self.contents {
             PairContents::Text { before, after } => crate::tui::app::compute_diff_of_decoded(
                 &self.before,
@@ -816,6 +854,7 @@ impl Pair {
                 after,
                 render_options,
                 node_lines,
+                allow_plain_text_fallback,
             ),
             PairContents::Binary { .. } => anyhow::bail!(
                 "{} and {} are not both text",
@@ -824,6 +863,15 @@ impl Pair {
             ),
         }
     }
+}
+
+/// Outcome of a headless text-diff run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunOutcome {
+    /// Output was rendered to stdout; `differed` reports whether the raw bytes differ.
+    Rendered { differed: bool },
+    /// Skipped without writing stdout because plain-text fallback was disabled and no AST was built.
+    PlainTextFallback,
 }
 
 /// Computes the diff exactly as the TUI does and prints it to stdout. Returns whether the files'
@@ -848,6 +896,37 @@ pub fn run(
     record_file: Option<String>,
     layout: LayoutRequest,
 ) -> Result<bool> {
+    match run_with_fallback(
+        pair,
+        use_color,
+        context,
+        render_options,
+        titles,
+        record_file,
+        layout,
+        true,
+    )? {
+        RunOutcome::Rendered { differed } => Ok(differed),
+        RunOutcome::PlainTextFallback => unreachable!("allow_plain_text_fallback=true always renders"),
+    }
+}
+
+/// [`run`], returning [`RunOutcome::PlainTextFallback`] without printing output when
+/// `allow_plain_text_fallback` is `false` and the pair cannot be parsed into ASTs.
+#[allow(clippy::too_many_arguments)]
+pub fn run_with_fallback(
+    pair: Pair,
+    use_color: bool,
+    context: usize,
+    render_options: RenderOptions,
+    titles: Option<(PathBuf, PathBuf)>,
+    record_file: Option<String>,
+    layout: LayoutRequest,
+    allow_plain_text_fallback: bool,
+) -> Result<RunOutcome> {
+    if !allow_plain_text_fallback && !pair.may_have_ast() {
+        return Ok(RunOutcome::PlainTextFallback);
+    }
     let differed = pair.differed;
     let pending = record_file
         .as_ref()
@@ -864,8 +943,13 @@ pub fn run(
         && too_large_to_align)
         .then(|| osc1717::Patch::start(&pair.before, &pair.after));
     let side_by_side = layout.layout != Layout::Stacked && layout.width.is_some();
-    let (mut data, large_residual, node_lines) =
-        pair.diff_and_node_lines(render_options, side_by_side)?;
+    let Some((mut data, large_residual, node_lines)) =
+        pair.diff_and_node_lines_with_fallback(render_options, side_by_side, allow_plain_text_fallback)?
+    else {
+        let _ = pending.map(osc1717::PendingPatch::finish);
+        let _ = fallback.map(osc1717::PendingPatch::finish);
+        return Ok(RunOutcome::PlainTextFallback);
+    };
     let annotation = record_file.map(|file| Annotation {
         file,
         patch: pending.and_then(osc1717::PendingPatch::finish),
@@ -899,7 +983,7 @@ pub fn run(
     ))?;
     // Raw bytes, compared at read: `data`'s contents went through `display_safe`, which replaces
     // control characters.
-    Ok(differed)
+    Ok(RunOutcome::Rendered { differed })
 }
 
 /// Writes non-interactive output to stdout as an `io::Result`, where `print!` would panic. The
@@ -1623,6 +1707,76 @@ mod tests {
         assert_eq!(actual, expected);
         std::fs::write(&after_path, [0xff, 0xfe, 0x00]).unwrap();
         assert!(Pair::read(&before_path, &after_path)?.is_binary());
+        Ok(())
+    }
+
+    #[test]
+    fn run_with_fallback_rejects_pairs_without_an_ast_and_renders_structural_ones() -> Result<()> {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let run_case = |before_name: &str,
+                        before_text: &str,
+                        after_name: &str,
+                        after_text: &str|
+         -> Result<RunOutcome> {
+            let before = dir.path().join(before_name);
+            let after = dir.path().join(after_name);
+            std::fs::write(&before, before_text)?;
+            std::fs::write(&after, after_text)?;
+            run_with_fallback(
+                Pair::read(&before, &after)?,
+                false,
+                CONTEXT_LINES,
+                RenderOptions::EXTENDED,
+                None,
+                None,
+                LayoutRequest::default(),
+                false,
+            )
+        };
+
+        // Unknown extension, grammarless recognized extensions, non-markup XML format,
+        // clean-parse rejection in SQL, and mixed supported/unsupported rename.
+        for (before_name, before_text, after_name, after_text) in [
+            ("a.toml", "x = 1\n", "b.toml", "x = 2\n"),
+            ("a.dart", "void main() {}\n", "b.dart", "void run() {}\n"),
+            ("a.proto", "syntax = \"proto3\";\n", "b.proto", "syntax = \"proto2\";\n"),
+            ("a.md", "# before\n", "b.md", "# after\n"),
+            ("a.config", "key = 1\n", "b.config", "key = 2\n"),
+            (
+                "bad_a.sql",
+                "SELEC id FROM users;\n",
+                "bad_b.sql",
+                "SELEC name FROM users;\n",
+            ),
+            ("a.rs", "fn main() {}\n", "b.txt", "hello\n"),
+        ] {
+            assert_eq!(
+                run_case(before_name, before_text, after_name, after_text)?,
+                RunOutcome::PlainTextFallback,
+                "{before_name} -> {after_name} should reject plain-text fallback"
+            );
+        }
+
+        // Structural pairs: Rust, Nix, markup XML format, added XML format, clean SQL, and added Rust.
+        for (before_name, before_text, after_name, after_text) in [
+            ("ok_a.rs", "fn a() {}\n", "ok_b.rs", "fn b() {}\n"),
+            ("ok_a.nix", "{ a = 1; }\n", "ok_b.nix", "{ a = 2; }\n"),
+            ("xml_a.config", "<a/>\n", "xml_b.config", "<b/>\n"),
+            ("xml_add_a.config", "", "xml_add_b.config", "<added/>\n"),
+            (
+                "ok_a.sql",
+                "SELECT id FROM users;\n",
+                "ok_b.sql",
+                "SELECT name FROM users;\n",
+            ),
+            ("empty_before", "", "added.rs", "fn added() {}\n"),
+        ] {
+            assert_eq!(
+                run_case(before_name, before_text, after_name, after_text)?,
+                RunOutcome::Rendered { differed: true },
+                "{before_name} -> {after_name} should render structurally"
+            );
+        }
         Ok(())
     }
 }

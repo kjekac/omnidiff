@@ -1937,6 +1937,8 @@ pub fn compute_diff_of_texts(
 /// non-interactive run reads and validates each side once. Parsed exactly as `Code::from_file`
 /// parses a file, on the same big-stack thread. With `node_lines`, also what the node mapping says
 /// of each line, for the side-by-side layout (`headless::alignment`); `None` without an AST.
+/// Returns `Ok(None)` without running the plain-text line diff when `allow_plain_text_fallback` is
+/// `false` and either side lacks an AST after parsing.
 pub(crate) fn compute_diff_of_decoded(
     before: &Path,
     before_text: String,
@@ -1944,7 +1946,8 @@ pub(crate) fn compute_diff_of_decoded(
     after_text: String,
     render_options: RenderOptions,
     node_lines: bool,
-) -> Result<(DiffSessionData, bool, Option<NodeLines>)> {
+    allow_plain_text_fallback: bool,
+) -> Result<Option<(DiffSessionData, bool, Option<NodeLines>)>> {
     let (before, after) = (before.to_path_buf(), after.to_path_buf());
     match std::thread::Builder::new()
         .name(DIFF_THREAD_NAME.to_string())
@@ -1967,6 +1970,11 @@ pub(crate) fn compute_diff_of_decoded(
                 (before_code.metadata.language, after_code.metadata.language);
             substitute_missing_language(&mut before_code, after_language, &before);
             substitute_missing_language(&mut after_code, before_language, &after);
+            if !allow_plain_text_fallback
+                && (before_code.ast.is_none() || after_code.ast.is_none())
+            {
+                return Ok(None);
+            }
             diff_parsed(
                 &before,
                 &after,
@@ -1975,6 +1983,7 @@ pub(crate) fn compute_diff_of_decoded(
                 render_options,
                 node_lines,
             )
+            .map(Some)
         })
         .expect("failed to spawn diff-computation thread")
         .join()

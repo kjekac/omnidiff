@@ -126,6 +126,9 @@ enum LayoutChoice {
 /// The exit status of a failed run: what `--help` documents, and distinct from `--exit-code`'s 1.
 const EXIT_FAILURE: i32 = 2;
 
+/// The exit status when `--no-plain-text-fallback` rejects a text pair that has no AST.
+const EXIT_PLAIN_TEXT_FALLBACK: i32 = 3;
+
 /// A rate for the TUI's tick and render intervals: `Duration::from_secs_f64(1.0 / rate)` panics
 /// on zero, a negative or NaN, so those are rejected as arguments.
 fn parse_positive_rate(value: &str) -> Result<f64, String> {
@@ -227,6 +230,13 @@ struct Args {
     /// `GIT_EXTERNAL_DIFF` argument form for the same reason.
     #[arg(long)]
     exit_code: bool,
+
+    /// Exit 3 without printing output instead of falling back to a plain-text line diff when a
+    /// text pair cannot be parsed structurally (unknown or grammarless extension, non-markup XML
+    /// format, clean-parse rejection, or oversized AST). Non-text binary/content diffs still run.
+    /// Headless mode only.
+    #[arg(long)]
+    no_plain_text_fallback: bool,
 
     /// Unchanged lines to keep around each change in headless output, like `diff -U N`.
     #[arg(long, value_name = "N", default_value_t = tui::headless::CONTEXT_LINES)]
@@ -475,7 +485,7 @@ fn run_non_interactive(
             let notice = content_notice(&args.paths, before, after, content);
             tui::headless::write_stdout(&tagged(notice, record_file))?;
         }
-        tui::headless::run(
+        match tui::headless::run_with_fallback(
             pair,
             use_color(args.color),
             args.context,
@@ -483,7 +493,13 @@ fn run_non_interactive(
             display_names(&args.paths),
             record_file.map(str::to_string),
             layout_request(args),
-        )?
+            !args.no_plain_text_fallback,
+        )? {
+            tui::headless::RunOutcome::Rendered { differed } => differed,
+            tui::headless::RunOutcome::PlainTextFallback => {
+                return Ok(EXIT_PLAIN_TEXT_FALLBACK);
+            }
+        }
     };
     Ok(exit_code_for(
         differed,
@@ -1084,6 +1100,7 @@ mod tests {
             paint_reindent_moves: false,
             color: ColorChoice::Auto,
             exit_code: false,
+            no_plain_text_fallback: false,
             context: tui::headless::CONTEXT_LINES,
             layout: LayoutChoice::Stacked,
             width: None,
@@ -1692,5 +1709,59 @@ mod tests {
                 "{n} positional arguments should be rejected"
             );
         }
+    }
+
+    #[test]
+    fn no_plain_text_fallback_exits_3_for_grammarless_text_and_0_for_code_and_binary()
+    -> Result<()> {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let run_case = |before_name: &str,
+                        before_bytes: &[u8],
+                        after_name: &str,
+                        after_bytes: &[u8]|
+         -> Result<i32> {
+            let before = dir.path().join(before_name);
+            let after = dir.path().join(after_name);
+            std::fs::write(&before, before_bytes)?;
+            std::fs::write(&after, after_bytes)?;
+            let args = Args::try_parse_from([
+                "omnidiff",
+                "--headless",
+                "--no-plain-text-fallback",
+                "--color",
+                "never",
+                before.to_str().unwrap(),
+                after.to_str().unwrap(),
+            ])?;
+            assert!(args.no_plain_text_fallback);
+            run_non_interactive(&args, &before, &after, None)
+        };
+
+        assert_eq!(
+            run_case("a.toml", b"a = 1\n", "b.toml", b"a = 2\n")?,
+            EXIT_PLAIN_TEXT_FALLBACK
+        );
+        assert_eq!(
+            run_case("a.dart", b"void a() {}\n", "b.dart", b"void b() {}\n")?,
+            EXIT_PLAIN_TEXT_FALLBACK
+        );
+        assert_eq!(
+            run_case(
+                "bad_a.sql",
+                b"SELEC id FROM users;\n",
+                "bad_b.sql",
+                b"SELEC name FROM users;\n"
+            )?,
+            EXIT_PLAIN_TEXT_FALLBACK
+        );
+        assert_eq!(
+            run_case("a.nix", b"{ a = 1; }\n", "b.nix", b"{ a = 2; }\n")?,
+            0
+        );
+        assert_eq!(
+            run_case("a.bin", &[0xff, 0x00, 0x01], "b.bin", &[0xff, 0x00, 0x02])?,
+            0
+        );
+        Ok(())
     }
 }
