@@ -1,0 +1,38 @@
+{ lib, pkgs }:
+let
+  mkBox = width: depth: {
+    inherit width depth;  
+    area = width * depth;
+  };
+
+  makeItem = name: count: {
+    "name" = name;
+    "count" = count;
+  };
+
+  strategy = {
+    node = [
+      16
+      18
+      20
+    ];
+  };
+
+  describe = label: box:
+    let
+      total = box.area;
+    in
+    "${label}: ${toString total} square units";
+
+  size = { w = 3; d = 4; };
+  boxes = [
+    (mkBox size.w size.d)
+    (mkBox 5 2)
+  ];
+  largest = (lib.last boxes).area;
+in
+{
+  inherit makeItem;
+  summaries = map (describe "crate") boxes;
+  report = toString largest;
+}

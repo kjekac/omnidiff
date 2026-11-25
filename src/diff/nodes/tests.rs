@@ -123,6 +123,7 @@ fn operator_family_masks_agree_with_string_scanning_kinds_update_allowed() {
         Language::HTML,
         Language::XML,
         Language::CSS,
+        Language::Nix,
         Language::YAML,
         // No families at all - the `_ => &[]` arm.
         Language::Unknown,
@@ -1405,4 +1406,32 @@ fn vue_sfc_structure_is_anchored_on_the_document_and_its_blocks() {
     );
 
     assert!(kinds_update_allowed(">", "/>", &Language::Vue));
+}
+
+#[test]
+fn nix_attrsets_and_bindings_are_anchored_and_commutative() {
+    let src =
+        "{ pkgs, lib }:\nlet\n  enabled = true;\nin\n{\n  services.demo.enable = enabled;\n}\n";
+    assert_recognizes(Language::Nix, src, "binding_set");
+    let code = Code::from_string(src, &Language::Nix);
+    let root = code.ast.as_ref().expect("a clean parse").root_node();
+    assert_eq!(root.kind(), "source_code");
+    assert!(is_reference("source_code", &Language::Nix));
+    assert!(is_reference("binding", &Language::Nix));
+    let matches = collect_semantic_matches(root, &Language::Nix, &code);
+    assert!(
+        matches
+            .iter()
+            .any(|(kind, name)| kind == "binding" && name == "enabled"),
+        "expected let binding in {matches:?}"
+    );
+    assert!(
+        matches
+            .iter()
+            .any(|(kind, name)| kind == "binding" && name == "services.demo.enable"),
+        "expected attrpath binding in {matches:?}"
+    );
+    assert!(kinds_update_allowed("<", "<=", &Language::Nix));
+    assert!(kinds_update_allowed("&&", "||", &Language::Nix));
+    assert!(!kinds_update_allowed("<", "&&", &Language::Nix));
 }

@@ -275,6 +275,7 @@ pub fn is_reference(node_kind: &str, language: &Language) -> bool {
             node_kind == "stylesheet" || node_kind == "rule_set" || node_kind == "import_statement"
         }
         Language::LUA => node_kind == "chunk" || node_kind == "function_declaration",
+        Language::Nix => node_kind == "source_code" || node_kind == "binding",
         Language::Vimscript => node_kind == "script_file" || node_kind == "function_definition",
         Language::JSON | Language::YAML => node_kind == "document" || node_kind == "fragment",
         // An XML element is far below `NodeSelectionConfig::min_subtree_size`, so without this a
@@ -742,6 +743,7 @@ pub fn is_semantically_structural<'a>(
         Language::YAML if node_kind == "block_mapping_pair" => {
             named_child_text(node, bytes, "key", None)
         }
+        Language::Nix if node_kind == "binding" => named_child_text(node, bytes, "attrpath", None),
         _ => None,
     }
 }
@@ -1520,6 +1522,7 @@ fn families_for_language(language: &Language) -> &'static [&'static [&'static st
             INCREMENT_OPS,
         ],
         Language::HTML | Language::XML | Language::Vue => &[HTML_TAG_END],
+        Language::Nix => &[COMPARISON_OPS, ARITHMETIC_OPS, LOGICAL_OPS],
         Language::YAML => &[YAML_SCALAR_KINDS],
         Language::CSS => &[NUMERIC_LITERAL_KINDS],
         _ => &[],
@@ -1903,6 +1906,7 @@ pub fn is_commutative_container(node_kind: &str, language: &Language) -> bool {
         Language::Swift => node_kind == "enum_class_body",
         // Without these, one inserted key desyncs every later key's position in a large object.
         Language::JSON => node_kind == "object",
+        Language::Nix => node_kind == "binding_set",
         Language::YAML => node_kind == "block_mapping" || node_kind == "flow_mapping",
         _ => false,
     }

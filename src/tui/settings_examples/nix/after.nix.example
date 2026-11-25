@@ -1,0 +1,40 @@
+{ lib, pkgs, debug ? false }:
+let
+  mkBox = width: depth: {
+    inherit width depth;
+    area = width * depth;
+    perimeter = 2 * (width + depth);
+  };
+
+  makeItem = name: count: item [ name count ];
+
+  strategy = {
+    failFast = false;
+    matrix = {
+      nodeVersion = [ 18 20 ];
+    };
+  };
+
+  describe = label: box:
+    let
+      totalArea = box.area;
+    in
+    "${label}: ${toString totalArea} square metres";
+
+  size = [ 3 4 ];
+  boxes = [
+    (mkBox 1 1)
+    (mkBox (builtins.elemAt size 0) (builtins.elemAt size 1))
+    (mkBox 5 2)
+  ];
+  biggest = (lib.last boxes).area;
+in
+{
+  inherit makeItem;
+  summaries =
+    if debug then
+      map (describe "crate") boxes
+    else
+      [ ];
+  report = "${toString (builtins.length boxes)} ${toString biggest}";
+}

@@ -92,11 +92,11 @@ pub fn type_from_extension(ext: &str) -> Option<Type> {
         | "coffee" | "elm" | "purs" | "mjml" | "pcss" | "es" => code("Web"),
         "hx" | "cr" | "d" | "erl" | "hrl" | "ex" | "exs" | "hs" | "lhs" | "jl" | "nim" | "zig"
         | "vala" | "vapi" | "odin" | "pony" | "c3" | "vb" | "bas" | "gd" | "as" | "groovy"
-        | "gvy" | "kts" | "sc" | "pas" | "pp" | "dpr" | "cob" | "cbl" | "nix" | "moon" | "wren"
-        | "ly" | "csd" | "cwl" | "aug" | "te" | "gf" | "rbs" | "rbi" | "pyx" | "pxd" | "pxi"
-        | "qml" | "mir" | "ll" | "mlir" | "td" | "smt2" | "lean" | "dfy" | "acl2" | "idr"
-        | "agda" | "tla" | "mzn" | "dzn" | "asl" | "bi" | "aj" | "icn" | "rg" | "gi" | "why"
-        | "cvc" | "bpl" | "lkt" | "c3t" | "fth" | "qc" | "pov" | "scad" | "ddl" | "pg" | "des"
+        | "gvy" | "kts" | "sc" | "pas" | "pp" | "dpr" | "cob" | "cbl" | "moon" | "wren" | "ly"
+        | "csd" | "cwl" | "aug" | "te" | "gf" | "rbs" | "rbi" | "pyx" | "pxd" | "pxi" | "qml"
+        | "mir" | "ll" | "mlir" | "td" | "smt2" | "lean" | "dfy" | "acl2" | "idr" | "agda"
+        | "tla" | "mzn" | "dzn" | "asl" | "bi" | "aj" | "icn" | "rg" | "gi" | "why" | "cvc"
+        | "bpl" | "lkt" | "c3t" | "fth" | "qc" | "pov" | "scad" | "ddl" | "pg" | "des"
         | "feature" => code("Uncategorized"),
         "ipynb" | "rmd" | "qmd" => code("Notebook"),
         "y" | "l" | "lex" | "yacc" | "flex" | "jison" | "g" | "g4" | "peg" | "pegjs" | "ebnf"

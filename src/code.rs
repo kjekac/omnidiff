@@ -494,6 +494,7 @@ pub enum Language {
     LUA,
     Lisp,
     MarkDown,
+    Nix,
     PHP,
     Perl,
     ProtoBuf,
