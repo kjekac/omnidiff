@@ -71,6 +71,7 @@ macro_rules! example {
 pub const EXAMPLES: &[SettingsExample] = &[
     example!("rust", "rs", Language::Rust, &[]),
     example!("nix", "nix", Language::Nix, WORDS_ALREADY_WHOLE),
+    example!("nushell", "nu", Language::Nushell, &[]),
     example!("lua", "lua", Language::LUA, WORDS_ALREADY_WHOLE),
     example!("r", "r", Language::R, WORDS_ALREADY_WHOLE),
     example!("javascript", "js", Language::JavaScript, &[]),

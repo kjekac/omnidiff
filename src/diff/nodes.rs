@@ -276,6 +276,10 @@ pub fn is_reference(node_kind: &str, language: &Language) -> bool {
         }
         Language::LUA => node_kind == "chunk" || node_kind == "function_declaration",
         Language::Nix => node_kind == "source_code" || node_kind == "binding",
+        Language::Nushell => matches!(
+            node_kind,
+            "nu_script" | "decl_def" | "decl_extern" | "decl_module" | "decl_use"
+        ),
         Language::Vimscript => node_kind == "script_file" || node_kind == "function_definition",
         Language::JSON | Language::YAML => node_kind == "document" || node_kind == "fragment",
         // An XML element is far below `NodeSelectionConfig::min_subtree_size`, so without this a
@@ -316,6 +320,7 @@ pub fn is_import_kind(node_kind: &str, language: &Language) -> bool {
         Language::Scala => node_kind == "import_declaration",
         Language::CSharp => node_kind == "using_directive",
         Language::CSS => node_kind == "import_statement",
+        Language::Nushell => node_kind == "decl_use",
         Language::Perl => node_kind == "use_statement",
         _ => false,
     }
@@ -744,6 +749,14 @@ pub fn is_semantically_structural<'a>(
             named_child_text(node, bytes, "key", None)
         }
         Language::Nix if node_kind == "binding" => named_child_text(node, bytes, "attrpath", None),
+        Language::Nushell => match node_kind {
+            "decl_def" | "decl_extern" | "decl_module" => {
+                named_child_text(node, bytes, "unquoted_name", None)
+                    .or_else(|| named_child_text(node, bytes, "quoted_name", None))
+            }
+            "record_entry" => named_child_text(node, bytes, "key", None),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -1523,6 +1536,7 @@ fn families_for_language(language: &Language) -> &'static [&'static [&'static st
         ],
         Language::HTML | Language::XML | Language::Vue => &[HTML_TAG_END],
         Language::Nix => &[COMPARISON_OPS, ARITHMETIC_OPS, LOGICAL_OPS],
+        Language::Nushell => &[COMPARISON_OPS, ARITHMETIC_OPS, LOGICAL_OPS, ASSIGNMENT_OPS],
         Language::YAML => &[YAML_SCALAR_KINDS],
         Language::CSS => &[NUMERIC_LITERAL_KINDS],
         _ => &[],
@@ -1907,6 +1921,7 @@ pub fn is_commutative_container(node_kind: &str, language: &Language) -> bool {
         // Without these, one inserted key desyncs every later key's position in a large object.
         Language::JSON => node_kind == "object",
         Language::Nix => node_kind == "binding_set",
+        Language::Nushell => node_kind == "record_body",
         Language::YAML => node_kind == "block_mapping" || node_kind == "flow_mapping",
         _ => false,
     }

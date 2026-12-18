@@ -1,0 +1,44 @@
+#!/usr/bin/env nu
+# Shelves, sorted by colour
+
+def make-box [width: int, depth: int] {
+  {
+    width: $width,  
+    depth: $depth,
+    area: ($width * $depth)
+  }
+}
+
+def make-record [name: string, count: int] {
+  {
+    name: $name,
+    count: $count
+  }
+}
+
+def describe [label: string, box: record] {
+  let total = $box.area
+  $"($label): ($total) square units"
+}
+
+def summarize [verbose: bool, boxes: list<record>] {
+  print (describe "crate" ($boxes | first))
+}
+
+def main [verbose: bool = false] {
+  let strategy = {
+    node: [
+      16
+      18
+      20
+    ]
+  }
+  let size = { w: 3,  d: 4 }
+  let boxes = [
+    (make-box $size.w $size.d)
+    (make-box 5 2)
+  ]
+  summarize $verbose $boxes
+  let largest = ($boxes | last).area
+  print $"($largest) ($strategy.node | length)"
+}

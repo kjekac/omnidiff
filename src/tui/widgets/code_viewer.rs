@@ -70,6 +70,7 @@ pub(crate) fn language_to_syntect(lang: &crate::code::Language) -> Option<&'stat
         Lisp => Some("Lisp"),
         MarkDown => Some("Markdown"),
         Nix => Some("Nix"),
+        Nushell => None,
         PHP => Some("PHP"),
         Perl => Some("Perl"),
         ProtoBuf => Some("Protocol Buffer"),
@@ -1024,6 +1025,7 @@ mod tests {
             Language::Lisp,
             Language::MarkDown,
             Language::Nix,
+            Language::Nushell,
             Language::PHP,
             Language::Perl,
             Language::ProtoBuf,
@@ -1048,7 +1050,10 @@ mod tests {
             let resolved = language_to_syntect(&language)
                 .and_then(|name| syntax_set().find_syntax_by_name(name))
                 .is_some();
-            if matches!(language, Language::Bazel | Language::Unknown) {
+            if matches!(
+                language,
+                Language::Bazel | Language::Nushell | Language::Unknown
+            ) {
                 assert!(
                     !resolved,
                     "{language:?} was expected to still have no syntax definition"

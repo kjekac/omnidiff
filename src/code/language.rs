@@ -158,6 +158,7 @@ pub const EXTENSIONS: &[(&[&str], Language)] = &[
     (&["lua"], Language::LUA),
     (&["md", "markdown"], Language::MarkDown),
     (&["nix"], Language::Nix),
+    (&["nu"], Language::Nushell),
     (&["php"], Language::PHP),
     (&["pl", "pm"], Language::Perl),
     (&["proto"], Language::ProtoBuf),
@@ -207,6 +208,7 @@ pub fn stable_name(language: Language) -> &'static str {
         Language::Lisp => "Lisp",
         Language::MarkDown => "MarkDown",
         Language::Nix => "Nix",
+        Language::Nushell => "Nushell",
         Language::PHP => "PHP",
         Language::Perl => "Perl",
         Language::ProtoBuf => "ProtoBuf",
@@ -260,9 +262,12 @@ pub fn human_name(language: Language) -> String {
 /// sides is too few to show how it recovers, and a Vue `ERROR` node can take a whole template with
 /// it; until the corpus shows otherwise it is gated the same way, so a file it does not cover keeps
 /// the line diff.
+/// Nushell (`nushell/tree-sitter-nu`) parses most scripts cleanly, but unsupported flag/syntax edge
+/// cases can wrap most of a file in a single `ERROR` node; gate it the same way so scripts that do
+/// not parse cleanly keep the line diff.
 /// The other grammars parse nearly all of their corpus files and recover locally from the rest.
 pub fn requires_clean_parse(language: Language) -> bool {
-    language == Language::SQL || language == Language::Vue
+    matches!(language, Language::SQL | Language::Vue | Language::Nushell)
 }
 
 /// Whether a line's indentation is part of the program's meaning: in Python, re-indenting a line
@@ -391,6 +396,7 @@ pub fn to_treesitter(language: &Language) -> Option<tree_sitter::Language> {
         Language::Kotlin => Some(tree_sitter_kotlin_ng::LANGUAGE.into()),
         Language::LUA => Some(tree_sitter_lua::LANGUAGE.into()),
         Language::Nix => Some(tree_sitter_nix::LANGUAGE.into()),
+        Language::Nushell => Some(tree_sitter_nu::LANGUAGE.into()),
         Language::PHP => Some(tree_sitter_php::LANGUAGE_PHP.into()),
         Language::Perl => Some(ts_parser_perl::LANGUAGE.into()),
         Language::Python => Some(tree_sitter_python::LANGUAGE.into()),
@@ -579,6 +585,15 @@ mod tests {
     }
 
     #[test]
+    fn a_nushell_tree_is_kept_only_when_it_parses_cleanly() {
+        let parsed = |text: &str| crate::code::Code::from_string(text, &Language::Nushell).ast;
+        let tree = parsed("def greet [name: string] {\n  $\"hello ($name)\"\n}\n")
+            .expect("a clean parse keeps its tree");
+        assert_eq!(tree.root_node().kind(), "nu_script");
+        assert!(parsed("def broken [name: {\n").is_none());
+    }
+
+    #[test]
     fn xml_content_sniff_is_scoped_to_ts_extension() {
         // Qt Linguist only uses `.ts`, so the sniff must not touch `.tsx`.
         assert_eq!(
@@ -652,6 +667,7 @@ mod tests {
                 "Lisp",
                 "MarkDown",
                 "Nix",
+                "Nushell",
                 "PHP",
                 "Perl",
                 "ProtoBuf",

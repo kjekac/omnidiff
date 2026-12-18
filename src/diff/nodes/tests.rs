@@ -124,6 +124,7 @@ fn operator_family_masks_agree_with_string_scanning_kinds_update_allowed() {
         Language::XML,
         Language::CSS,
         Language::Nix,
+        Language::Nushell,
         Language::YAML,
         // No families at all - the `_ => &[]` arm.
         Language::Unknown,
@@ -1434,4 +1435,38 @@ fn nix_attrsets_and_bindings_are_anchored_and_commutative() {
     assert!(kinds_update_allowed("<", "<=", &Language::Nix));
     assert!(kinds_update_allowed("&&", "||", &Language::Nix));
     assert!(!kinds_update_allowed("<", "&&", &Language::Nix));
+}
+
+#[test]
+fn nushell_defs_records_and_operators_are_anchored() {
+    let src = "use std/log\n\
+               export def greet [name: string] {\n  \
+                 let rec = { host: \"local\", port: 8080 }\n  \
+                 $rec\n\
+               }\n";
+    assert_recognizes(Language::Nushell, src, "record_body");
+    let code = Code::from_string(src, &Language::Nushell);
+    let root = code.ast.as_ref().expect("a clean parse").root_node();
+    assert_eq!(root.kind(), "nu_script");
+    assert!(is_reference("nu_script", &Language::Nushell));
+    assert!(is_reference("decl_def", &Language::Nushell));
+    assert!(is_reference("decl_use", &Language::Nushell));
+    assert!(is_import_kind("decl_use", &Language::Nushell));
+    let matches = collect_semantic_matches(root, &Language::Nushell, &code);
+    assert!(
+        matches
+            .iter()
+            .any(|(kind, name)| kind == "decl_def" && name == "greet"),
+        "expected def in {matches:?}"
+    );
+    assert!(
+        matches
+            .iter()
+            .any(|(kind, name)| kind == "record_entry" && name == "host"),
+        "expected record entry in {matches:?}"
+    );
+    assert!(kinds_update_allowed("<", "<=", &Language::Nushell));
+    assert!(kinds_update_allowed("and", "or", &Language::Nushell));
+    assert!(kinds_update_allowed("=", "+=", &Language::Nushell));
+    assert!(!kinds_update_allowed("<", "and", &Language::Nushell));
 }

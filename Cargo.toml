@@ -184,6 +184,8 @@ tree-sitter-json = "0.24"
 tree-sitter-kotlin-ng = "1.1"
 tree-sitter-lua = "0.5"
 tree-sitter-nix = "0.3"
+# nushell/tree-sitter-nu, the official Nushell grammar (not published on crates.io).
+tree-sitter-nu = { git = "https://github.com/nushell/tree-sitter-nu", rev = "99817023fe9be1c56d1723112b757a9aa6217f3c" }
 tree-sitter-php = "0.24"
 tree-sitter-python = "0.25"
 tree-sitter-r = "1.3"

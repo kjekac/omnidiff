@@ -38,7 +38,12 @@ rustPlatform.buildRustPackage {
   # Avoids needing a vendor hash at all: the lock file is right here in the source tree, so Nix
   # can vendor from it directly instead of being told the hash of a vendor directory it has to
   # build first. This is the reason to prefer a flake in-repo over a nixpkgs-style `cargoHash`.
-  cargoLock.lockFile = "${src}/Cargo.lock";
+  cargoLock = {
+    lockFile = "${src}/Cargo.lock";
+    outputHashes = {
+      "tree-sitter-nu-0.0.1" = "sha256-2IU+uG6ES0o1z1GoJpQXq8iXhnzKQWZpjWvoWcDN210=";
+    };
+  };
 
   nativeBuildInputs = [ installShellFiles ];
 
